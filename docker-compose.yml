@@ -1,0 +1,21 @@
+services:
+  secure-audit-rag-agent:
+    build: .
+    container_name: secure-audit-rag-agent
+    ports:
+      - "8011:8011"
+    environment:
+      APP_NAME: ${APP_NAME:-SecureAuditRAGAgent}
+      SAFE_MODE: ${SAFE_MODE:-true}
+      LLM_PROVIDER: ${LLM_PROVIDER:-local}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      GLM_API_KEY: ${GLM_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-60}
+      MAX_TOOL_ROUNDS: ${MAX_TOOL_ROUNDS:-3}
+      LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0.2}
+    volumes:
+      - ./data:/app/data:ro
+    restart: unless-stopped

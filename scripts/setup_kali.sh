@@ -1,18 +1,30 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")/.."
 
+echo "[1/4] Installing Kali baseline packages..."
 sudo apt update
-sudo apt install -y python3 python3-venv python3-pip git curl
+sudo apt install -y git python3 python3-venv python3-pip curl nmap whatweb sslscan
 
+echo "[2/4] Creating Python virtual environment..."
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install --upgrade pip
+
+echo "[3/4] Installing Python dependencies..."
+pip install --upgrade pip
 pip install -r requirements.txt
 
+echo "[4/4] Creating .env if missing..."
 if [ ! -f .env ]; then
   cp .env.example .env
-  echo "Created .env from .env.example. Edit .env to add DEEPSEEK_API_KEY or GLM_API_KEY."
+  echo "Created .env from .env.example. Edit it before enabling GLM/DeepSeek/Kali tools."
 fi
 
-echo "Kali setup finished. Start with: ./scripts/run_kali.sh"
+cat <<'EOF'
+Done.
+Optional tools:
+  sudo apt install -y nikto
+  source .venv/bin/activate && pip install bandit pip-audit
+
+Important: this project is only for personal practice, course demonstration, and authorized defensive security auditing.
+Do not use it for unauthorized scanning, exploitation, bypass, or illegal activity.
+EOF

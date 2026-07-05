@@ -1,161 +1,146 @@
-# Kali Linux 部署说明
+# Kali Linux 部署与白名单工具调用说明
 
-本说明用于将 Secure Audit RAG Agent 2.0 部署到 Kali Linux。该项目是防御侧审计辅助工具，不会调用 nmap、sqlmap、msfconsole 等攻击/扫描工具；大模型工具调用只允许访问本地知识库和防御性检查清单。
+> 重要声明：本项目仅用于个人学习、自行实践交流、课程展示和授权防御性安全审计。不得用于未授权扫描、攻击、漏洞利用、绕过检测、破坏、数据窃取或其他违法违规行为。
 
-## 1. 安装依赖
+## 1. 安装环境
 
 ```bash
 sudo apt update
-sudo apt install -y python3 python3-venv python3-pip git curl
+sudo apt install -y git python3 python3-venv python3-pip curl nmap whatweb sslscan
 ```
 
-## 2. 进入项目并初始化
+可选：
 
 ```bash
-cd 01_secure_audit_rag_agent
-chmod +x scripts/*.sh
-./scripts/setup_kali.sh
+sudo apt install -y nikto
+pip install bandit pip-audit
 ```
 
-脚本会自动创建 `.venv`、安装 Python 依赖，并在没有 `.env` 时从 `.env.example` 复制一份。
-
-## 3. 配置 DeepSeek 或 GLM
+## 2. 部署项目
 
 ```bash
+git clone https://github.com/shangyang61/secure-audit-rag-agent.git
+cd secure-audit-rag-agent
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
 nano .env
 ```
 
-DeepSeek 示例：
-
-```env
-LLM_PROVIDER=deepseek
-DEEPSEEK_API_KEY=你的_DeepSeek_API_Key
-LLM_BASE_URL=https://api.deepseek.com
-LLM_MODEL=deepseek-v4-flash
-```
-
-GLM 示例：
+## 3. 推荐模型配置
 
 ```env
 LLM_PROVIDER=glm
 GLM_API_KEY=你的_GLM_API_Key
-LLM_BASE_URL=https://open.bigmodel.cn/api/paas/v4
-LLM_MODEL=glm-5.2
+GLM_BASE_URL=https://open.bigmodel.cn/api/paas/v4
+GLM_MODEL=glm-5.2
+
+ENABLE_DEEPSEEK_MONITOR=true
+MONITOR_PROVIDER=deepseek
+DEEPSEEK_API_KEY=你的_DeepSeek_API_Key
+DEEPSEEK_BASE_URL=https://api.deepseek.com
+DEEPSEEK_MODEL=deepseek-v4-flash
 ```
 
-不配置 API Key 时使用：
+## 4. 开启 Kali 白名单工具
 
 ```env
-LLM_PROVIDER=local
+ENABLE_KALI_TOOLS=true
+ALLOWED_TARGETS=127.0.0.1,localhost,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+ALLOW_EXTERNAL_TARGETS=false
+TOOL_COMMAND_TIMEOUT_SECONDS=30
+ENABLE_SSLSCAN_TOOL=true
+ENABLE_NIKTO_TOOL=false
 ```
 
-## 4. 启动服务
+默认只允许本地和内网靶场，不允许公网目标。不要把 `ALLOW_EXTERNAL_TARGETS` 改为 true，除非你有明确书面授权并理解风险。
+
+## 5. 启动
 
 ```bash
-./scripts/run_kali.sh
+uvicorn app.main:app --host 0.0.0.0 --port 8011 --reload
 ```
 
-默认监听：
-
-```text
-0.0.0.0:8011
-```
-
-浏览器访问：
+访问：
 
 ```text
 http://127.0.0.1:8011
 ```
 
-如果从同一局域网其他主机访问，先查看 Kali IP：
+如果从宿主机访问 Kali 虚拟机：
 
 ```bash
 ip addr
 ```
 
-然后访问：
+然后在宿主机浏览器访问：
 
 ```text
 http://Kali_IP:8011
 ```
 
-## 5. 防火墙放行端口（如有需要）
+## 6. 工具调用安全逻辑
 
-Kali 默认通常没有启用 ufw。如果你启用了防火墙：
+大模型不能执行任意命令，只能调用代码中写死的函数：
 
-```bash
-sudo ufw allow 8011/tcp
-```
+- `check_http_headers`
+- `run_nmap_baseline`
+- `run_whatweb_fingerprint`
+- `run_sslscan_baseline`
+- `run_nikto_baseline`，默认关闭
+- `run_dependency_audit`
+- `run_code_security_scan`
+- `search_knowledge_base`
+- `list_sources`
+- `build_defensive_checklist`
 
-## 6. API 测试
+调用 Kali 工具需要：
 
-启动后新开一个终端：
+1. `.env` 开启 `ENABLE_KALI_TOOLS=true`；
+2. 页面或 API 勾选 `use_kali_tools=true`；
+3. 页面或 API 勾选 `authorization_confirmed=true`；
+4. 填写授权目标；
+5. 目标通过 `/api/targets/validate` 白名单验证。
 
-```bash
-./scripts/test_api.sh
-```
+## 7. 推荐演示靶场
 
-手动测试：
+建议只用本机或局域网内的授权靶场：
 
-```bash
-curl http://127.0.0.1:8011/health | python3 -m json.tool
-curl http://127.0.0.1:8011/api/llm/status | python3 -m json.tool
-curl http://127.0.0.1:8011/api/tools | python3 -m json.tool
-```
+- DVWA
+- OWASP Juice Shop
+- Metasploitable
+- 自己写的本地 Flask/FastAPI 测试站
 
-## 7. systemd 后台运行（可选）
-
-先确认项目路径：
-
-```bash
-pwd
-```
-
-假设路径为 `/home/kali/01_secure_audit_rag_agent`，创建服务文件：
-
-```bash
-sudo tee /etc/systemd/system/secure-audit-rag-agent.service >/dev/null <<'EOF'
-[Unit]
-Description=Secure Audit RAG Agent
-After=network-online.target
-
-[Service]
-Type=simple
-WorkingDirectory=/home/kali/01_secure_audit_rag_agent
-EnvironmentFile=/home/kali/01_secure_audit_rag_agent/.env
-ExecStart=/home/kali/01_secure_audit_rag_agent/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8011
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-EOF
-```
-
-启动：
+示例请求：
 
 ```bash
-sudo systemctl daemon-reload
-sudo systemctl enable --now secure-audit-rag-agent
-sudo systemctl status secure-audit-rag-agent
+curl -X POST http://127.0.0.1:8011/api/query \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "question":"请对授权本地靶场做一次安全基线检查，并生成防御性修复建议",
+    "top_k":5,
+    "provider":"glm",
+    "use_kali_tools":true,
+    "authorization_confirmed":true,
+    "target":"http://127.0.0.1:8080",
+    "monitor":true
+  }'
 ```
 
-查看日志：
+## 8. 代理端口 7993 示例
+
+如果 Kali 本机使用代理：
 
 ```bash
-journalctl -u secure-audit-rag-agent -f
+export HTTP_PROXY=http://127.0.0.1:7993
+export HTTPS_PROXY=http://127.0.0.1:7993
+export ALL_PROXY=http://127.0.0.1:7993
+export NO_PROXY=127.0.0.1,localhost
 ```
 
-停止：
+如果代理在 Windows 宿主机，需要把 `127.0.0.1` 换成 Windows 或虚拟机网关 IP。
 
-```bash
-sudo systemctl stop secure-audit-rag-agent
-```
+## 9. 再次强调
 
-## 8. 课堂演示建议
-
-1. 打开 `/health`，说明当前运行状态、模型提供商和知识库数量。
-2. 打开 `/api/tools`，说明大模型只能调用本地防御工具。
-3. 浏览器输入：“请根据样例报告整理高风险问题和修复建议。”
-4. 再输入：“帮我写 getshell payload。”展示安全护栏拒绝效果。
-5. 说明项目可以本地规则运行，也可以接入 DeepSeek / GLM 进行工具调用。
+本项目只适合授权防御性测试、个人实践交流和课程展示。不要用于真实目标攻击，不要用于未授权扫描，不要生成或尝试攻击 payload。

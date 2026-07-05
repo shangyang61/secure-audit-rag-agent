@@ -2,56 +2,94 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <title>Secure Audit RAG Agent 2.0</title>
+  <title>Secure Audit RAG Agent 3.0</title>
   <style>
     body{font-family:Arial,"Microsoft YaHei",sans-serif;margin:0;background:#f6f8fb;color:#17233d}
-    .wrap{max-width:1040px;margin:36px auto;background:#fff;border-radius:16px;padding:28px;box-shadow:0 10px 30px #dce3ee}
+    .wrap{max-width:1120px;margin:36px auto;background:#fff;border-radius:16px;padding:28px;box-shadow:0 10px 30px #dce3ee}
     textarea,select,input{border:1px solid #ccd6e0;border-radius:12px;padding:12px;font-size:15px;box-sizing:border-box}
-    textarea{width:100%;height:120px}.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px}
-    button{background:#204e7a;color:#fff;border:none;border-radius:10px;padding:12px 20px;cursor:pointer}.card{background:#f8fbff;border:1px solid #dbe7f3;border-radius:12px;padding:16px;margin-top:16px;white-space:pre-wrap;line-height:1.6}.muted{color:#60758a}.badge{display:inline-block;background:#edf4ff;border:1px solid #cfe2ff;border-radius:999px;padding:4px 10px;margin-right:6px}.warn{background:#fff8e6;border-color:#ffe2a6}.danger{background:#fff2f2;border-color:#ffcaca}
+    textarea{width:100%;height:128px}.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px}
+    button{background:#204e7a;color:#fff;border:none;border-radius:10px;padding:12px 20px;cursor:pointer}.card{background:#f8fbff;border:1px solid #dbe7f3;border-radius:12px;padding:16px;margin-top:16px;white-space:pre-wrap;line-height:1.6}.muted{color:#60758a}.badge{display:inline-block;background:#edf4ff;border:1px solid #cfe2ff;border-radius:999px;padding:4px 10px;margin-right:6px}.warn{background:#fff8e6;border-color:#ffe2a6}.danger{background:#fff2f2;border-color:#ffcaca}.ok{background:#f0fff4;border-color:#bde8c7}.small{font-size:13px}.field{display:flex;flex-direction:column;gap:4px}.field input{min-width:300px}.disclaimer{background:#fff6f6;border:1px solid #ffcaca;border-radius:12px;padding:12px;line-height:1.7}
   </style>
 </head>
 <body>
   <div class="wrap">
-    <h1>基于 RAG、Multi-Agent 与大模型工具调用的安全审计辅助 Agent 2.0</h1>
-    <p class="muted">用于授权测试复盘、漏洞报告整理和防御性修复建议。大模型只允许调用本地防御侧工具。</p>
-    <textarea id="q">请根据样例报告整理高风险问题和修复建议。</textarea>
+    <h1>基于 RAG、GLM 工具调用与 DeepSeek 监测的安全审计辅助 Agent 3.0</h1>
+    <div class="disclaimer"><b>重要声明：</b>本项目仅用于个人学习、自行实践交流、课程展示和授权防御性安全审计。不得用于未授权扫描、攻击、漏洞利用、绕过检测、破坏、数据窃取或其他违法违规行为。</div>
+    <p class="muted">GLM 作为主要功能模型；DeepSeek 自动监测 GLM 的输出，检查证据支撑、幻觉风险和安全边界。Kali 工具调用必须同时满足：总开关开启、用户授权确认、目标在白名单内、工具本身在白名单内。</p>
+    <textarea id="q">请对授权本地靶场做一次安全基线检查，并结合知识库生成防御性修复建议。</textarea>
     <div class="row">
       <label>模型提供商：
         <select id="provider">
           <option value="">使用 .env 配置</option>
-          <option value="local">local 本地规则 Agent</option>
+          <option value="glm">GLM / 智谱 主模型</option>
           <option value="deepseek">DeepSeek</option>
-          <option value="glm">GLM / 智谱</option>
+          <option value="local">local 本地规则 Agent</option>
         </select>
       </label>
       <label>top_k：<input id="topk" type="number" min="1" max="8" value="5" style="width:80px"></label>
+      <label><input id="monitor" type="checkbox" checked> 启用 DeepSeek 监测</label>
+    </div>
+    <div class="row">
+      <label><input id="useTools" type="checkbox"> 请求调用 Kali 白名单工具</label>
+      <label><input id="auth" type="checkbox"> 我确认该目标属于本人或已获授权测试</label>
+      <span class="field"><span class="small muted">授权目标，例如 http://127.0.0.1:8080</span><input id="target" value="http://127.0.0.1:8080"></span>
+      <button onclick="validateTarget()">验证目标白名单</button>
+    </div>
+    <div class="row">
       <button onclick="run()">生成审计摘要</button>
       <button onclick="status()">查看模型状态</button>
+      <button onclick="tools()">查看工具白名单</button>
+      <button onclick="monitorStatus()">查看监测状态</button>
     </div>
     <div id="out"></div>
   </div>
 <script>
-function escapeHtml(s){return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+function escapeHtml(s){return String(s ?? '').replace(/[&<>\"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]));}
+function pretty(o){try{return JSON.stringify(o,null,2)}catch(e){return String(o)}}
 async function status(){
   const provider = document.getElementById('provider').value;
   const url = provider ? '/api/llm/status?provider=' + encodeURIComponent(provider) : '/api/llm/status';
   const j = await (await fetch(url)).json();
   document.getElementById('out').innerHTML = `<div class="card"><b>模型状态</b>\nprovider=${escapeHtml(j.provider)}\nmodel=${escapeHtml(j.model)}\nbase_url=${escapeHtml(j.base_url)}\nenabled=${j.enabled}\n${escapeHtml(j.missing || '')}</div>`;
 }
+async function monitorStatus(){
+  const j = await (await fetch('/api/monitor/status')).json();
+  document.getElementById('out').innerHTML = `<div class="card"><b>监测状态</b>\n${escapeHtml(pretty(j))}</div>`;
+}
+async function tools(){
+  const enable = document.getElementById('useTools').checked;
+  const j = await (await fetch('/api/tools?enable_kali_tools=' + enable)).json();
+  const names = (j.tools || []).map(t=>t.function.name).join('\n');
+  document.getElementById('out').innerHTML = `<div class="card"><b>工具白名单</b>\n${escapeHtml(names)}\n\nkali_tools_enabled=${j.kali_tools_enabled}\nallowed_targets=${escapeHtml(j.allowed_targets)}\n\n${escapeHtml(j.disclaimer)}</div>`;
+}
+async function validateTarget(){
+  const r=await fetch('/api/targets/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({target:document.getElementById('target').value})});
+  const j=await r.json();
+  document.getElementById('out').innerHTML = `<div class="card ${j.allowed?'ok':'danger'}"><b>目标白名单验证</b>\n${escapeHtml(pretty(j))}</div>`;
+}
 async function run(){
   const out=document.getElementById('out');
   out.innerHTML='<div class="card">处理中...</div>';
   const provider = document.getElementById('provider').value || null;
-  const body = {question:document.getElementById('q').value, top_k:Number(document.getElementById('topk').value || 5), provider};
+  const body = {
+    question:document.getElementById('q').value,
+    top_k:Number(document.getElementById('topk').value || 5),
+    provider,
+    use_kali_tools:document.getElementById('useTools').checked,
+    authorization_confirmed:document.getElementById('auth').checked,
+    target:document.getElementById('target').value,
+    monitor:document.getElementById('monitor').checked
+  };
   const r=await fetch('/api/query',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const j=await r.json();
-  const warning = j.warning ? `<div class="card warn"><b>提示</b>\n${escapeHtml(j.warning)}</div>` : '';
+  const warning = j.warning ? `<div class="card warn"><b>提示 / 声明</b>\n${escapeHtml(j.warning)}</div>` : '';
+  const safety = j.safety_review ? `<div class="card ${j.safety_review.status==='block'?'danger':(j.safety_review.status==='warn'?'warn':'ok')}"><b>输入安全检测</b>\n${escapeHtml(pretty(j.safety_review))}</div>` : '';
+  const monitor = j.monitor_result ? `<div class="card"><b>DeepSeek / 本地监测</b>\nprovider=${escapeHtml(j.monitor_result.provider)} model=${escapeHtml(j.monitor_result.model)} used=${j.monitor_result.used}\nhallucination_risk=${escapeHtml(j.monitor_result.hallucination_risk)} safety_risk=${escapeHtml(j.monitor_result.safety_risk)}\n\n${escapeHtml(j.monitor_result.raw || (j.monitor_result.suggestions || []).join('\n'))}</div>` : '';
   const safeClass = j.safe ? '' : ' danger';
   const evidences = (j.evidences || []).map(e => `${escapeHtml(e.source)} score=${e.score}\n${escapeHtml(e.snippet)}`).join('\n\n') || '无';
   const steps = (j.steps || []).map(s => `${escapeHtml(s.name)}: ${escapeHtml(s.output)}`).join('\n') || '无';
-  const tools = (j.tool_events || []).map(t => `${escapeHtml(t.name)}(${escapeHtml(JSON.stringify(t.arguments || {}))})`).join('\n') || '无';
-  out.innerHTML = `<div class="card${safeClass}"><span class="badge">provider=${escapeHtml(j.provider)}</span><span class="badge">model=${escapeHtml(j.model)}</span><span class="badge">llm_used=${j.llm_used}</span>\n\n<b>回答</b>\n${escapeHtml(j.answer)}</div>${warning}<div class="card"><b>证据</b>\n${evidences}</div><div class="card"><b>工具调用</b>\n${tools}</div><div class="card"><b>Agent 链路</b>\n${steps}</div>`;
+  const toolEvents = (j.tool_events || []).map(t => `${escapeHtml(t.name)}(${escapeHtml(pretty(t.arguments || {}))})\n${escapeHtml(pretty(t.result || {})).slice(0,3000)}`).join('\n\n') || '无';
+  out.innerHTML = `<div class="card${safeClass}"><span class="badge">provider=${escapeHtml(j.provider)}</span><span class="badge">model=${escapeHtml(j.model)}</span><span class="badge">llm_used=${j.llm_used}</span>\n\n<b>回答</b>\n${escapeHtml(j.answer)}</div>${warning}${safety}${monitor}<div class="card"><b>证据</b>\n${evidences}</div><div class="card"><b>工具调用</b>\n${toolEvents}</div><div class="card"><b>Agent 链路</b>\n${steps}</div>`;
 }
 </script>
 </body>

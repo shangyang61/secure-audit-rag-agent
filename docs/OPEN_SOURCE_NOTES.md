@@ -1,12 +1,7 @@
-# 开源说明
+# Open Source Notes
 
-本项目为《开源软件与安全》课程实践交付物，目标是提供可运行、可复盘、可二次开发的开源项目雏形。
+This project is a defensive, educational secure-audit assistant. It is designed for personal practice, authorized lab demonstrations, course projects, and defensive remediation reporting.
 
-## 贡献类型
+It must not be used for unauthorized scanning, exploitation, bypassing detection, persistence, data theft, destructive actions, or any illegal activity.
 
-- 自建开源项目：包含源码、README、Docker 部署、测试/演示脚本、开源许可证、贡献指南。
-- 可提交社区：可作为独立仓库推送到 GitHub/Gitee，也可拆分其中通用模块作为 PR 提交到相关教学或安全工具仓库。
-
-## 安全边界
-
-项目仅用于课程学习、授权测试、文档整理或本地模拟。禁止将其用于未授权扫描、攻击、数据外传、绕过平台规则或规避安全检测。
+Version 3.0 adds controlled whitelisted tool calling for Kali Linux and a DeepSeek-based monitor for GLM outputs. The tool layer never exposes arbitrary shell execution. Each command is a fixed defensive template and must pass request-level authorization plus target allowlist checks.
